@@ -1,0 +1,22 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { db } from "@/lib/db";
+import { languageName } from "@/lib/languages";
+import { getUser, viewerZone } from "@/lib/session";
+import { when } from "@/lib/time";
+import { shortName } from "@/modules/progress";
+import { joinAction, leaveAction } from "@/app/actions/community";
+import { Form } from "@/components/form";
+type P = { params: Promise<{ id: string }> };
+export async function generateMetadata({ params }: P): Promise<Metadata> { return { title: (await db.competition.findUnique({ where: { id: (await params).id } }))?.title ?? "Competition" }; }
+export default async function Page({ params }: P) {
+  const { id } = await params, [c, u, z] = await Promise.all([db.competition.findUnique({ where: { id }, include: { entries: { include: { user: true }, orderBy: { createdAt: "asc" } }, matches: { include: { judge: { include: { user: true } }, seats: { include: { entry: { include: { user: true } } }, orderBy: { total: { sort: "desc", nulls: "last" } } } }, orderBy: [{ round: "desc" }, { number: "asc" }] } } }), getUser(), viewerZone()]); if (!c) notFound();
+  const mine = c.entries.find((e) => e.userId === u?.id), open = c.status === "OPEN" && c.closesAt > new Date(), top = c.entries.filter((e) => e.place).sort((a, b) => a.place! - b.place!), last = Math.max(0, ...c.matches.map((m) => m.round));
+  return <section className="band"><div className="in prof"><div className="st" style={{ gap: 30 }}><div className="st"><p><Link href="/competitions">All competitions</Link></p><h1>{c.title}</h1><p style={{ whiteSpace: "pre-line" }}>{c.description}</p></div>
+    {top.length > 0 && <div className="st"><h2>Results</h2><ol className="lines c-list">{top.map((e) => <li key={e.id}><span><b>{e.place}</b> &nbsp;{shortName(e.user.name)}</span>{e.place === 1 && <span className="pill good">Winner</span>}</li>)}</ol></div>}
+    {c.matches.length > 0 ? Array.from({ length: last }, (_, i) => last - i).map((r) => <div key={r} className="st"><h2>Round {r}</h2><div className="grid2">{c.matches.filter((m) => m.round === r).map((m) => { const inIt = m.judge.userId === u?.id || m.seats.some((s) => s.entry.userId === u?.id); return <div key={m.id} className="panel st" style={{ gap: 10 }}><div className="row sb"><h3>Group {m.number}</h3><span className="mut sm">{when(m.startsAt, z)}</span></div><div className="lines">{m.seats.map((s) => <div key={s.entryId} style={{ padding: "8px 0" }}><span>{shortName(s.entry.user.name)}{s.advanced && <> <span className="pill good">Through</span></>}</span>{s.total !== null && <b>{s.total}</b>}</div>)}</div><p className="mut sm">Judge: {m.judge.user.name}</p>{inIt && !m.finishedAt && c.status === "RUNNING" && <Link className="btn go" href={`/competitions/${id}/room/${m.id}`}>Open room</Link>}</div>; })}</div></div>)
+      : <div className="st"><h2>How it works</h2><ol className="x-how"><li>You're placed in a group of up to four.</li><li>Each round is a short live conversation in {languageName(c.languageCode)}.</li><li>A teacher scores fluency, accuracy, vocabulary and content.</li><li>The best two in each group go through, until one group is left.</li></ol></div>}</div>
+    <aside className="panel st"><div className="lines"><div><span>Language</span><b>{languageName(c.languageCode)}</b></div><div><span>Sign-up closes</span><b>{when(c.closesAt, z)}</b></div><div><span>First round</span><b>{when(c.startsAt, z)}</b></div><div><span>Places</span><b>{c.entries.length} of {c.maxEntries}</b></div>{c.prize && <div><span>Prize</span><b>{c.prize}</b></div>}</div>
+      {c.status === "CANCELLED" ? <p className="note">This competition was cancelled.</p> : mine ? <><p className="ok">You're taking part.</p>{c.status === "OPEN" && <Form className="" action={leaveAction.bind(null, id)} submit="Leave" tone="" />}</> : open ? (!u ? <Link className="btn go" href={`/login?next=/competitions/${id}`}>Log in to enter</Link> : u.role !== "STUDENT" ? <p className="mut">Only students can enter.</p> : u.guardianEmail ? <p className="note">Competitions are for adults for now.</p> : <><Form className="" action={joinAction.bind(null, id)} submit="Enter for free" tone="go" /><p className="mut sm">Your first name, initial and scores will be public on this page.</p></>) : c.status === "OPEN" && <p className="mut">Sign-up has closed.</p>}</aside></div></section>;
+}

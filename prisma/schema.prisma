@@ -1,0 +1,760 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Role {
+  STUDENT
+  TEACHER
+  ADMIN
+  SUPER_ADMIN
+}
+
+enum TeacherStatus {
+  DRAFT
+  SUBMITTED
+  APPROVED
+  REJECTED
+  SUSPENDED
+}
+
+enum LanguageRelation {
+  TEACHES
+  SPEAKS
+  NATIVE
+}
+
+enum LessonType {
+  TRIAL
+  REGULAR
+}
+
+enum ExceptionKind {
+  OPEN
+  BLOCKED
+}
+
+enum BookingStatus {
+  HELD
+  EXPIRED
+  PENDING_APPROVAL
+  DECLINED
+  CONFIRMED
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+  RESCHEDULED
+  NO_SHOW
+}
+
+// --- People. User, Session, Account and Verification follow what Better Auth expects. ---
+model User {
+  id            String         @id
+  name          String
+  email         String         @unique
+  emailVerified Boolean        @default(false)
+  image         String?
+  role          Role           @default(STUDENT)
+  wantsToTeach  Boolean        @default(false)
+  timezone      String         @default("UTC")
+  suspended     Boolean        @default(false)
+  birthDate     String? // YYYY-MM-DD
+  guardianEmail String? // Set only for people who joined under 18
+  guardian      Guardian?
+  createdAt     DateTime       @default(now()) @db.Timestamptz(3)
+  updatedAt     DateTime       @updatedAt @db.Timestamptz(3)
+  sessions      Session[]
+  accounts      Account[]
+  teacher       TeacherProfile?
+  bookings      Booking[]      @relation("student")
+  blocks        StudentBlock[]
+  favourites    Favourite[]
+  reviews       Review[]
+  files         StoredFile[]
+  onBoard       Boolean        @default(false) // Adults who chose to appear on the public leaderboard
+  payments      Payment[]
+  enrolments    Enrolment[]
+  chats         Conversation[]
+  evaluations   Evaluation[]
+  entries       CompetitionEntry[]
+
+  @@index([guardianEmail])
+}
+
+enum GuardianStatus {
+  ASKED // Waiting for the parent's answer
+  AGREED // Said yes, waiting for our call
+  ACTIVE
+  WITHDRAWN
+}
+
+/// A parent's permission for one child.
+model Guardian {
+  userId        String         @id
+  user          User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  status        GuardianStatus @default(ASKED)
+  name          String?
+  relationship  String?
+  phone         String? // Removed once the call is done
+  tokenHash     String?        @unique
+  tokenExpires  DateTime?      @db.Timestamptz(3)
+  lastSentAt    DateTime?      @db.Timestamptz(3)
+  noticeVersion String?
+  method        String?
+  agreedAt      DateTime?      @db.Timestamptz(3)
+  callCheckedAt DateTime?      @db.Timestamptz(3)
+  withdrawnAt   DateTime?      @db.Timestamptz(3)
+  createdAt     DateTime       @default(now()) @db.Timestamptz(3)
+
+  @@index([status, createdAt])
+}
+
+model SafetyReport {
+  id        String    @id @default(uuid())
+  bookingId String
+  booking   Booking   @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  fromRole  String
+  body      String
+  closedAt  DateTime? @db.Timestamptz(3)
+  outcome   String?
+  createdAt DateTime  @default(now()) @db.Timestamptz(3)
+
+  @@index([closedAt, createdAt])
+}
+
+model Session {
+  id        String   @id
+  token     String   @unique
+  expiresAt DateTime @db.Timestamptz(3)
+  ipAddress String?
+  userAgent String?
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+
+  @@index([userId])
+}
+
+model Account {
+  id                    String    @id
+  accountId             String
+  providerId            String
+  userId                String
+  user                  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  accessToken           String?
+  refreshToken          String?
+  idToken               String?
+  accessTokenExpiresAt  DateTime? @db.Timestamptz(3)
+  refreshTokenExpiresAt DateTime? @db.Timestamptz(3)
+  scope                 String?
+  password              String?
+  createdAt             DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt             DateTime  @updatedAt @db.Timestamptz(3)
+
+  @@index([userId])
+}
+
+model Verification {
+  id         String   @id
+  identifier String
+  value      String
+  expiresAt  DateTime @db.Timestamptz(3)
+  createdAt  DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt  DateTime @updatedAt @db.Timestamptz(3)
+
+  @@index([identifier])
+}
+
+model RateLimit {
+  id          String @id @default(uuid())
+  key         String @unique
+  count       Int
+  lastRequest BigInt
+}
+
+// --- Teachers ---
+model TeacherProfile {
+  id               String                  @id @default(uuid())
+  userId           String                  @unique
+  user             User                    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  slug             String                  @unique
+  headline         String                  @default("")
+  bio              String                  @default("")
+  methodology      String                  @default("")
+  country          String                  @default("")
+  videoUrl         String?
+  yearsExperience  Int                     @default(0)
+  specialties      String[]
+  art              Int? // Illustrated sample portrait. Only mock data sets this.
+  photoId          String?
+  status           TeacherStatus           @default(DRAFT)
+  reviewNote       String?
+  submittedAt      DateTime?               @db.Timestamptz(3)
+  interviewedAt    DateTime?               @db.Timestamptz(3)
+  checkedAt        DateTime?               @db.Timestamptz(3) // Background check passed. Needed before children can book.
+  checkNote        String?
+  autoAccept       Boolean                 @default(true)
+  bufferMinutes    Int                     @default(0)
+  minNoticeHours   Int                     @default(12)
+  maxAdvanceDays   Int                     @default(60)
+  // Copies kept for searching, updated together with offers and reviews.
+  hourlyMinor      Int?
+  hourlyCurrency   String?
+  ratingAvg        Float                   @default(0)
+  ratingCount      Int                     @default(0)
+  lessonsCompleted Int                     @default(0)
+  createdAt        DateTime                @default(now()) @db.Timestamptz(3)
+  updatedAt        DateTime                @updatedAt @db.Timestamptz(3)
+  languages        TeacherLanguage[]
+  credentials      Credential[]
+  offers           LessonOffer[]
+  rules            AvailabilityRule[]
+  exceptions       AvailabilityException[]
+  bookings         Booking[]
+  favourites       Favourite[]
+  reviews          Review[]
+  courses          Course[]
+  chats            Conversation[]
+  evaluations      Evaluation[]
+  earnings         Earning[]
+  payouts          Payout[]
+  judging          Match[]
+
+  @@index([status, ratingAvg])
+}
+
+model TeacherLanguage {
+  teacherId String
+  teacher   TeacherProfile   @relation(fields: [teacherId], references: [id], onDelete: Cascade)
+  code      String
+  relation  LanguageRelation
+
+  @@id([teacherId, code, relation])
+  @@index([code, relation])
+}
+
+model Credential {
+  id        String         @id @default(uuid())
+  teacherId String
+  teacher   TeacherProfile @relation(fields: [teacherId], references: [id], onDelete: Cascade)
+  title     String
+  issuer    String
+  year      Int
+  fileId    String?
+  checked   Boolean        @default(false)
+
+  @@index([teacherId])
+}
+
+model LessonOffer {
+  id              String         @id @default(uuid())
+  teacherId       String
+  teacher         TeacherProfile @relation(fields: [teacherId], references: [id], onDelete: Cascade)
+  type            LessonType
+  durationMinutes Int
+  priceMinor      Int
+  currency        String
+  active          Boolean        @default(true)
+  bookings        Booking[]
+
+  @@index([teacherId, active])
+}
+
+model AvailabilityRule {
+  id          String         @id @default(uuid())
+  teacherId   String
+  teacher     TeacherProfile @relation(fields: [teacherId], references: [id], onDelete: Cascade)
+  weekday     Int // 1 = Monday, 7 = Sunday
+  startMinute Int // Local time. Turned into UTC for each date, so clock changes are handled.
+  endMinute   Int
+  timezone    String
+
+  @@index([teacherId])
+}
+
+model AvailabilityException {
+  id        String         @id @default(uuid())
+  teacherId String
+  teacher   TeacherProfile @relation(fields: [teacherId], references: [id], onDelete: Cascade)
+  kind      ExceptionKind
+  startsAt  DateTime       @db.Timestamptz(3)
+  endsAt    DateTime       @db.Timestamptz(3)
+
+  @@index([teacherId, startsAt])
+}
+
+model StudentBlock {
+  id       String   @id @default(uuid())
+  userId   String
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  startsAt DateTime @db.Timestamptz(3)
+  endsAt   DateTime @db.Timestamptz(3)
+
+  @@index([userId, startsAt])
+}
+
+model Favourite {
+  userId    String
+  user      User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  teacherId String
+  teacher   TeacherProfile @relation(fields: [teacherId], references: [id], onDelete: Cascade)
+  createdAt DateTime       @default(now()) @db.Timestamptz(3)
+
+  @@id([userId, teacherId])
+}
+
+// --- Bookings ---
+model Booking {
+  id                String         @id @default(uuid())
+  studentId         String
+  student           User           @relation("student", fields: [studentId], references: [id], onDelete: Restrict)
+  teacherId         String
+  teacher           TeacherProfile @relation(fields: [teacherId], references: [id], onDelete: Restrict)
+  offerId           String
+  offer             LessonOffer    @relation(fields: [offerId], references: [id], onDelete: Restrict)
+  type              LessonType
+  startsAt          DateTime       @db.Timestamptz(3)
+  endsAt            DateTime       @db.Timestamptz(3)
+  blockedUntil      DateTime       @db.Timestamptz(3)
+  status            BookingStatus  @default(HELD)
+  holdExpiresAt     DateTime?      @db.Timestamptz(3)
+  approvalExpiresAt DateTime?      @db.Timestamptz(3)
+  // Terms are copied here so later setting changes never alter an existing booking.
+  priceMinor        Int
+  currency          String
+  commissionBps     Int
+  cancelHours       Int
+  idempotencyKey    String         @unique
+  rescheduledFromId String?        @unique
+  reminded24h       Boolean        @default(false)
+  reminded1h        Boolean        @default(false)
+  createdAt         DateTime       @default(now()) @db.Timestamptz(3)
+  updatedAt         DateTime       @updatedAt @db.Timestamptz(3)
+  events            BookingEvent[]
+  session           LessonSession?
+  review            Review?
+  reports           SafetyReport[]
+  evaluation        Evaluation?
+  earning           Earning?
+
+  @@index([teacherId, startsAt])
+  @@index([studentId, startsAt])
+  @@index([status, startsAt])
+}
+
+model BookingEvent {
+  id         String         @id @default(uuid())
+  bookingId  String
+  booking    Booking        @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  fromStatus BookingStatus?
+  toStatus   BookingStatus
+  actorId    String?
+  reason     String?
+  createdAt  DateTime       @default(now()) @db.Timestamptz(3)
+
+  @@index([bookingId, createdAt])
+}
+
+model LessonSession {
+  id         String       @id @default(uuid())
+  bookingId  String       @unique
+  booking    Booking      @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  provider   String
+  roomName   String
+  roomUrl    String?
+  admitted   Boolean      @default(false)
+  startedAt  DateTime?    @db.Timestamptz(3)
+  endedAt    DateTime?    @db.Timestamptz(3)
+  attendance Attendance[]
+}
+
+model Attendance {
+  id        String        @id @default(uuid())
+  sessionId String
+  session   LessonSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  userId    String
+  joinedAt  DateTime      @default(now()) @db.Timestamptz(3)
+  lastSeen  DateTime      @default(now()) @db.Timestamptz(3)
+
+  @@unique([sessionId, userId])
+}
+
+model Review {
+  id        String         @id @default(uuid())
+  bookingId String         @unique
+  booking   Booking        @relation(fields: [bookingId], references: [id], onDelete: Restrict)
+  studentId String
+  student   User           @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  teacherId String
+  teacher   TeacherProfile @relation(fields: [teacherId], references: [id], onDelete: Restrict)
+  rating    Int
+  body      String
+  hidden    Boolean        @default(false)
+  createdAt DateTime       @default(now()) @db.Timestamptz(3)
+
+  @@index([teacherId, createdAt])
+}
+
+// --- Platform ---
+model Currency {
+  code    String  @id
+  enabled Boolean @default(false)
+  isMain  Boolean @default(false)
+}
+
+model Setting {
+  key       String   @id
+  value     Json
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+}
+
+model AuditLog {
+  id         String   @id @default(uuid())
+  actorId    String?
+  action     String
+  targetType String
+  targetId   String?
+  before     Json?
+  after      Json?
+  createdAt  DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([createdAt])
+}
+
+model StoredFile {
+  id        String   @id @default(uuid())
+  ownerId   String
+  owner     User     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  kind      String // PHOTO or CREDENTIAL
+  name      String
+  mime      String
+  size      Int
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+}
+
+model EmailMessage {
+  id        String    @id @default(uuid())
+  to        String
+  subject   String
+  body      String
+  sentAt    DateTime? @db.Timestamptz(3)
+  error     String?
+  createdAt DateTime  @default(now()) @db.Timestamptz(3)
+
+  @@index([createdAt])
+}
+
+model ContactMessage {
+  id        String   @id @default(uuid())
+  name      String
+  email     String
+  message   String
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+}
+
+// --- Money. Balances are never stored: they are the sum of ledger entries. ---
+enum PaymentStatus {
+  PENDING
+  PAID
+  FAILED
+}
+
+/// A card payment. It always becomes credit first, and the credit then pays for the lesson or course.
+model Payment {
+  id            String        @id @default(uuid())
+  userId        String
+  user          User          @relation(fields: [userId], references: [id], onDelete: Restrict)
+  amountMinor   Int
+  currency      String
+  status        PaymentStatus @default(PENDING)
+  provider      String // "stripe" or "test"
+  providerRef   String?       @unique // Checkout session
+  providerPay   String? // Payment intent, needed for refunds
+  bookingId     String? // What to finish once the money arrives
+  courseId      String?
+  refundedMinor Int           @default(0)
+  paidAt        DateTime?     @db.Timestamptz(3)
+  createdAt     DateTime      @default(now()) @db.Timestamptz(3)
+  refunds       Refund[]
+
+  @@index([userId, createdAt])
+  @@index([status, createdAt])
+}
+
+model Refund {
+  id          String   @id @default(uuid())
+  paymentId   String
+  payment     Payment  @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+  amountMinor Int
+  reason      String
+  actorId     String
+  done        Boolean  @default(false)
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([paymentId])
+}
+
+model LedgerTransaction {
+  id        String        @id @default(uuid())
+  key       String        @unique // Stops the same event from being recorded twice
+  type      String
+  note      String?
+  createdAt DateTime      @default(now()) @db.Timestamptz(3)
+  entries   LedgerEntry[]
+}
+
+/// Accounts: student:<user>, held:<booking>, teacher:<teacher>, commission, outside, adjustments. Positive means we owe or hold it.
+model LedgerEntry {
+  id            String            @id @default(uuid())
+  transactionId String
+  transaction   LedgerTransaction @relation(fields: [transactionId], references: [id], onDelete: Restrict)
+  account       String
+  amountMinor   Int
+  currency      String
+
+  @@index([account, currency])
+  @@index([transactionId])
+}
+
+model Earning {
+  id              String         @id @default(uuid())
+  teacherId       String
+  teacher         TeacherProfile @relation(fields: [teacherId], references: [id], onDelete: Restrict)
+  bookingId       String?        @unique
+  booking         Booking?       @relation(fields: [bookingId], references: [id], onDelete: Restrict)
+  enrolmentId     String?        @unique
+  enrolment       Enrolment?     @relation(fields: [enrolmentId], references: [id], onDelete: Restrict)
+  grossMinor      Int
+  commissionMinor Int
+  netMinor        Int
+  currency        String
+  availableAt     DateTime       @db.Timestamptz(3)
+  payoutId        String?
+  payout          Payout?        @relation(fields: [payoutId], references: [id], onDelete: Restrict)
+  createdAt       DateTime       @default(now()) @db.Timestamptz(3)
+
+  @@index([teacherId, payoutId, availableAt])
+}
+
+/// Money sent to a teacher outside this site, recorded by a super admin.
+model Payout {
+  id          String         @id @default(uuid())
+  teacherId   String
+  teacher     TeacherProfile @relation(fields: [teacherId], references: [id], onDelete: Restrict)
+  amountMinor Int
+  currency    String
+  method      String
+  reference   String
+  actorId     String
+  createdAt   DateTime       @default(now()) @db.Timestamptz(3)
+  earnings    Earning[]
+
+  @@index([teacherId, createdAt])
+}
+
+// --- Courses ---
+enum CourseStatus {
+  DRAFT
+  SUBMITTED
+  PUBLISHED
+  REJECTED
+}
+
+model Course {
+  id           String         @id @default(uuid())
+  slug         String         @unique
+  teacherId    String
+  teacher      TeacherProfile @relation(fields: [teacherId], references: [id], onDelete: Restrict)
+  title        String
+  summary      String
+  description  String         @default("")
+  languageCode String
+  level        String // A1 to C2
+  category     String
+  priceMinor   Int            @default(0)
+  currency     String
+  status       CourseStatus   @default(DRAFT)
+  reviewNote   String?
+  publishedAt  DateTime?      @db.Timestamptz(3)
+  createdAt    DateTime       @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime       @updatedAt @db.Timestamptz(3)
+  lessons      CourseLesson[]
+  enrolments   Enrolment[]
+
+  @@index([status, languageCode])
+  @@index([teacherId])
+}
+
+model CourseLesson {
+  id       String           @id @default(uuid())
+  courseId String
+  course   Course           @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  position Int
+  title    String
+  body     String           @default("")
+  videoUrl String?
+  quiz     Json             @default("[]") // [{ q, options, answer }]
+  progress LessonProgress[]
+
+  @@index([courseId, position])
+}
+
+model Enrolment {
+  id              String           @id @default(uuid())
+  courseId        String
+  course          Course           @relation(fields: [courseId], references: [id], onDelete: Restrict)
+  userId          String
+  user            User             @relation(fields: [userId], references: [id], onDelete: Restrict)
+  priceMinor      Int
+  currency        String
+  certificateCode String?          @unique
+  completedAt     DateTime?        @db.Timestamptz(3)
+  createdAt       DateTime         @default(now()) @db.Timestamptz(3)
+  progress        LessonProgress[]
+  earning         Earning?
+
+  @@unique([courseId, userId])
+  @@index([userId])
+}
+
+model LessonProgress {
+  enrolmentId String
+  enrolment   Enrolment    @relation(fields: [enrolmentId], references: [id], onDelete: Cascade)
+  lessonId    String
+  lesson      CourseLesson @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  score       Int? // Percent, when the lesson has a quiz
+  doneAt      DateTime     @default(now()) @db.Timestamptz(3)
+
+  @@id([enrolmentId, lessonId])
+}
+
+// --- Messages and evaluations ---
+model Conversation {
+  id           String         @id @default(uuid())
+  studentId    String
+  student      User           @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  teacherId    String
+  teacher      TeacherProfile @relation(fields: [teacherId], references: [id], onDelete: Cascade)
+  updatedAt    DateTime       @default(now()) @db.Timestamptz(3)
+  reportedAt   DateTime?      @db.Timestamptz(3)
+  reportedBy   String?
+  reportReason String?
+  outcome      String?
+  messages     Message[]
+
+  @@unique([studentId, teacherId])
+  @@index([teacherId, updatedAt])
+  @@index([reportedAt])
+}
+
+model Message {
+  id             String       @id @default(uuid())
+  conversationId String
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  senderId       String
+  body           String
+  readAt         DateTime?    @db.Timestamptz(3)
+  createdAt      DateTime     @default(now()) @db.Timestamptz(3)
+
+  @@index([conversationId, createdAt])
+  @@index([senderId, createdAt])
+}
+
+model Evaluation {
+  id            String         @id @default(uuid())
+  bookingId     String         @unique
+  booking       Booking        @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  studentId     String
+  student       User           @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  teacherId     String
+  teacher       TeacherProfile @relation(fields: [teacherId], references: [id], onDelete: Cascade)
+  speaking      Int
+  listening     Int
+  vocabulary    Int
+  grammar       Int
+  pronunciation Int
+  strengths     String
+  nextSteps     String
+  createdAt     DateTime       @default(now()) @db.Timestamptz(3)
+
+  @@index([studentId, createdAt])
+}
+
+// --- Competitions ---
+enum CompetitionStatus {
+  DRAFT
+  OPEN
+  RUNNING
+  FINISHED
+  CANCELLED
+}
+
+model Competition {
+  id           String             @id @default(uuid())
+  title        String
+  description  String
+  languageCode String
+  prize        String             @default("")
+  maxEntries   Int                @default(32)
+  closesAt     DateTime           @db.Timestamptz(3)
+  startsAt     DateTime           @db.Timestamptz(3)
+  status       CompetitionStatus  @default(DRAFT)
+  round        Int                @default(0)
+  createdAt    DateTime           @default(now()) @db.Timestamptz(3)
+  entries      CompetitionEntry[]
+  matches      Match[]
+
+  @@index([status, startsAt])
+}
+
+model CompetitionEntry {
+  id            String      @id @default(uuid())
+  competitionId String
+  competition   Competition @relation(fields: [competitionId], references: [id], onDelete: Cascade)
+  userId        String
+  user          User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  place         Int?
+  createdAt     DateTime    @default(now()) @db.Timestamptz(3)
+  seats         MatchSeat[]
+
+  @@unique([competitionId, userId])
+}
+
+/// One live group of up to four people, scored by one judge.
+model Match {
+  id            String         @id @default(uuid())
+  competitionId String
+  competition   Competition    @relation(fields: [competitionId], references: [id], onDelete: Cascade)
+  round         Int
+  number        Int
+  judgeId       String
+  judge         TeacherProfile @relation(fields: [judgeId], references: [id], onDelete: Restrict)
+  startsAt      DateTime       @db.Timestamptz(3)
+  roomName      String?
+  roomUrl       String?
+  finishedAt    DateTime?      @db.Timestamptz(3)
+  seats         MatchSeat[]
+
+  @@unique([competitionId, round, number])
+  @@index([judgeId, startsAt])
+}
+
+model MatchSeat {
+  matchId    String
+  match      Match            @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  entryId    String
+  entry      CompetitionEntry @relation(fields: [entryId], references: [id], onDelete: Cascade)
+  fluency    Int?
+  accuracy   Int?
+  vocabulary Int?
+  content    Int?
+  total      Int?
+  advanced   Boolean          @default(false)
+
+  @@id([matchId, entryId])
+}

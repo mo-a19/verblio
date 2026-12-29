@@ -1,0 +1,4 @@
+import { SKILLS } from "@/modules/progress";
+import type { Evaluation } from "@/generated/prisma/client";
+export const Skills = ({ now, first }: { now: Record<(typeof SKILLS)[number], number>; first?: Record<(typeof SKILLS)[number], number> }) => <div className="p-skills">{SKILLS.map((k) => { const n = Math.round(now[k] * 10) / 10, up = first ? Math.round((now[k] - first[k]) * 10) / 10 : 0; return <div key={k}><span>{k[0].toUpperCase() + k.slice(1)}</span><i style={{ ["--w" as string]: `${(n / 5) * 100}%` }} role="img" aria-label={`${n} out of 5`} /><b>{n}{up > 0 && <span className="sm" style={{ color: "var(--ok)" }}> +{up}</span>}</b></div>; })}</div>;
+export const Notes = ({ e }: { e: Evaluation }) => <div className="st"><Skills now={e} /><div><h3>Went well</h3><p style={{ whiteSpace: "pre-line" }}>{e.strengths}</p></div><div><h3>Practise next</h3><p style={{ whiteSpace: "pre-line" }}>{e.nextSteps}</p></div></div>;

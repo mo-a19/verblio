@@ -1,0 +1,9 @@
+import { LANGUAGES, SPECIALTIES } from "@/lib/languages";
+import { fromMinor } from "@/lib/money";
+import { LEVEL_NAME, LEVELS } from "@/modules/courses";
+import { courseAction } from "@/app/actions/courses";
+import { Form } from "./form";
+import type { Course } from "@/generated/prisma/client";
+export const COURSE_STATUS = { DRAFT: ["Draft", ""], SUBMITTED: ["Being reviewed", "wait"], PUBLISHED: ["Live", "good"], REJECTED: ["Needs changes", "bad"] } as const;
+export const CourseForm = ({ c, currencies }: { c?: Course; currencies: string[] }) => <Form action={courseAction.bind(null, c?.id ?? null)} submit={c ? "Save details" : "Create course"}><label>Title<input name="title" defaultValue={c?.title} maxLength={90} required /></label><label>In one line<input name="summary" defaultValue={c?.summary} maxLength={160} required /></label><label>What students learn<textarea name="description" defaultValue={c?.description} maxLength={3000} /></label>
+  <div className="grid2"><label>Language<select name="languageCode" defaultValue={c?.languageCode}>{LANGUAGES.map((l) => <option key={l.code} value={l.code}>{l.name}</option>)}</select></label><label>Level<select name="level" defaultValue={c?.level}>{LEVELS.map((l) => <option key={l} value={l}>{l}, {LEVEL_NAME[l]}</option>)}</select></label><label>Topic<select name="category" defaultValue={c?.category}>{SPECIALTIES.map((x) => <option key={x}>{x}</option>)}</select></label><label>Price (0 is free)<input type="number" name="price" min={0} step="0.01" defaultValue={c ? fromMinor(c.priceMinor, c.currency) : 0} required /></label><label>Currency<select name="currency" defaultValue={c?.currency}>{currencies.map((x) => <option key={x}>{x}</option>)}</select></label></div></Form>;

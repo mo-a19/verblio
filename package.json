@@ -1,0 +1,50 @@
+{
+  "name": "verblio",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "db": "node scripts/db.mjs",
+    "migrate": "prisma migrate deploy",
+    "seed": "tsx scripts/seed.ts",
+    "make-super-admin": "tsx scripts/make-super-admin.ts",
+    "generate": "prisma generate",
+    "dev": "next dev -H 127.0.0.1",
+    "build": "prisma generate && next build",
+    "build:live": "node scripts/live-build.mjs",
+    "start": "next start",
+    "start:local": "next start -H 127.0.0.1 -p 3000",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "check": "tsx scripts/check.ts"
+  },
+  "dependencies": {
+    "@electric-sql/pglite": "0.6.4",
+    "@electric-sql/pglite-socket": "0.3.5",
+    "@prisma/adapter-pg": "7.10.1",
+    "@prisma/client": "7.10.1",
+    "@tailwindcss/postcss": "4.3.5",
+    "better-auth": "1.7.32",
+    "luxon": "3.7.2",
+    "next": "16.5.3",
+    "pg": "8.23.1",
+    "prisma": "7.10.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "tailwindcss": "4.3.5",
+    "zod": "4.6.7"
+  },
+  "overrides": { "mysql2": "^3.27.0", "effect": "^3.22.1" },
+  "devDependencies": {
+    "@types/luxon": "^3.7.1",
+    "@types/node": "26.6.12",
+    "@types/pg": "8.23.1",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "embedded-postgres": "18.7.0-beta.19",
+    "tsx": "4.23.16",
+    "typescript": "5.9.3",
+    "vitest": "5.1.2"
+  }
+}

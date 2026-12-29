@@ -1,0 +1,3 @@
+/** Values that start with = + - @ could run as spreadsheet formulas, so they are made harmless. */
+const cell = (v: unknown) => { const s = String(v), safe = typeof v === "string" && /^[=+\-@\t\r]/.test(s) ? `'${s}` : s; return `"${safe.replaceAll('"', '""')}"`; };
+export const csv = (name: string, rows: unknown[][]) => new Response("\uFEFF" + rows.map((r) => r.map(cell).join(",")).join("\r\n"), { headers: { "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": `attachment; filename="${name}"` } });

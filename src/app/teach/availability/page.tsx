@@ -1,0 +1,14 @@
+import type { Metadata } from "next";
+import { db } from "@/lib/db";
+import { requireTeacher } from "@/lib/session";
+import { when } from "@/lib/time";
+import { exceptionAction, hoursAction, removeException } from "@/app/actions/teacher";
+import { Form } from "@/components/form";
+import { HoursEditor } from "@/components/hours-editor";
+export const metadata: Metadata = { title: "My hours" };
+export default async function Page() {
+  const { user, teacher: t } = await requireTeacher(), [rules, ex] = await Promise.all([db.availabilityRule.findMany({ where: { teacherId: t.id }, orderBy: [{ weekday: "asc" }, { startMinute: "asc" }] }), db.availabilityException.findMany({ where: { teacherId: t.id, endsAt: { gt: new Date() } }, orderBy: { startsAt: "asc" } })]);
+  return <div className="dash"><div className="st"><h1>Your weekly hours</h1><p>In {user.timezone.replaceAll("_", " ")} time. Students see them in their own timezone, and clock changes are handled for you.</p>{rules[0] && rules[0].timezone !== user.timezone && <p className="note">These hours were set in {rules[0].timezone} time. Saving will switch them to {user.timezone}.</p>}
+    <Form action={hoursAction} submit="Save hours"><HoursEditor initial={rules.map(({ weekday, startMinute, endMinute }) => ({ weekday, startMinute, endMinute }))} /><div className="grid2"><label>Break after each lesson<select name="bufferMinutes" defaultValue={t.bufferMinutes}>{[0, 10, 15, 30, 60].map((m) => <option key={m} value={m}>{m ? `${m} minutes` : "No break"}</option>)}</select></label><label>Shortest notice, in hours<input type="number" name="minNoticeHours" min={0} max={168} defaultValue={t.minNoticeHours} required /></label><label>How far ahead, in days<input type="number" name="maxAdvanceDays" min={1} max={180} defaultValue={t.maxAdvanceDays} required /></label></div><label className="ck" style={{ fontSize: 16 }}><input type="checkbox" name="autoAccept" defaultChecked={t.autoAccept} />Confirm bookings automatically</label></Form></div>
+    <div className="st" style={{ gap: 28 }}><div className="panel st"><h2>Change one date</h2><Form action={exceptionAction} submit="Save change"><label>What changes?<select name="kind"><option value="BLOCKED">I'm not available</option><option value="OPEN">I'm available as an extra</option></select></label><label>From<input type="datetime-local" name="from" required /></label><label>To<input type="datetime-local" name="to" required /></label></Form></div>{ex.length > 0 && <div className="st"><h3>Upcoming changes</h3><div className="lines">{ex.map((e) => <div key={e.id}><span><b>{e.kind === "OPEN" ? "Extra time" : "Away"}</b><br /><span className="mut sm">{when(e.startsAt, user.timezone)} to {when(e.endsAt, user.timezone)}</span></span><form action={removeException.bind(null, e.id)}><button>Remove</button></form></div>)}</div></div>}</div></div>;
+}

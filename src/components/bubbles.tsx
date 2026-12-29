@@ -1,0 +1,4 @@
+import { when } from "@/lib/time";
+import type { Message } from "@/generated/prisma/client";
+/** Newest first from the database, oldest first on screen. */
+export const Bubbles = ({ list, mine, zone, names }: { list: Message[]; mine: (m: Message) => boolean; zone: string; names?: (m: Message) => string }) => <div className="m-list" id="chat" tabIndex={0} role="log" aria-label="Messages">{[...list].reverse().map((m) => <div key={m.id} className={mine(m) ? "m-me" : ""}><p>{m.body}</p><span>{names && `${names(m)}, `}{when(m.createdAt, zone)}</span></div>)}{!list.length && <p className="mut">Say hello.</p>}</div>;
